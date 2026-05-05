@@ -36,11 +36,13 @@ class DerivationEngine:
 
         def traverse(t):
             if isinstance(t, str):
-                return t
-            children = [traverse(child) for child in t]
-            step = f"{t.label()} -> {' '.join(children)}"
-            steps.append(step)
-            return ' '.join(children)
+                return
+            rhs = []
+            for child in t:
+                rhs.append(f"'{child}'" if isinstance(child, str) else child.label())
+            steps.append(f"{t.label()} -> {' '.join(rhs)}")
+            for child in t:
+                traverse(child)
 
         traverse(tree)
         return steps
@@ -50,11 +52,13 @@ class DerivationEngine:
 
         def traverse(t):
             if isinstance(t, str):
-                return t
-            children = [traverse(child) for child in reversed(t)]
-            step = f"{t.label()} -> {' '.join(children[::-1])}"
-            steps.append(step)
-            return ' '.join(children[::-1])
+                return
+            rhs = []
+            for child in t:
+                rhs.append(f"'{child}'" if isinstance(child, str) else child.label())
+            steps.append(f"{t.label()} -> {' '.join(rhs)}")
+            for child in reversed(list(t)):
+                traverse(child)
 
         traverse(tree)
         return steps
@@ -112,6 +116,12 @@ VAR -> 'a' | 'b' | 'c'
 
         # Run button
         tk.Button(root, text="Run", command=self.run).pack()
+        # Show graph button (opens separate window)
+        tk.Button(root, text="Show Graph", command=self.show_graph).pack()
+
+        # last parsed tree/ast for graphical view
+        self.last_tree = None
+        self.last_ast = None
 
         # Output
         self.output = tk.Text(root, height=20, width=80)
@@ -149,23 +159,106 @@ VAR -> 'a' | 'b' | 'c'
 
             for step in derivation:
                 self.output.insert(tk.END, step + "\n")
-
-            # Show tree
-            self.output.insert(tk.END, "\nDERIVATION TREE:\n")
-            self.output.insert(tk.END, str(tree) + "\n")
-
-            # Show AST
+            # store parsed tree and ast for graphical viewing (not shown as raw text)
+            self.last_tree = tree
             tb = TreeBuilder()
-            ast = tb.to_ast(tree)
-
-            self.output.insert(tk.END, "\nABSTRACT SYNTAX TREE (AST):\n")
-            self.output.insert(tk.END, str(ast) + "\n")
-
-            # Visual tree popup (important for demo)
-            tree.pretty_print()
+            self.last_ast = tb.to_ast(tree)
 
         except Exception as e:
             messagebox.showerror("Error", str(e))
+
+    def show_graph(self):
+        if not self.last_tree or not self.last_ast:
+            messagebox.showinfo("No graph", "Run parsing first to generate graphs.")
+            return
+
+        win = tk.Toplevel(self.root)
+        win.title("Derivation Tree & AST")
+
+        left = tk.Canvas(win, width=500, height=500, bg="white")
+        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        right = tk.Canvas(win, width=500, height=500, bg="white")
+        right.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+
+        def build_nltk_data(t, x_counter=None, depth=0):
+            """Returns (positions, nodes_map, root_id) with consistent tuple keys."""
+            if x_counter is None:
+                x_counter = [0]
+            positions = {}
+            nodes_map = {}
+
+            def walk(node, d):
+                if isinstance(node, str):
+                    nid = ('L', x_counter[0])
+                    x_counter[0] += 1
+                    positions[nid] = (x_counter[0] - 1, d)
+                    nodes_map[nid] = {'label': node, 'children_ids': []}
+                    return nid
+                child_ids = []
+                for child in node:
+                    child_ids.append(walk(child, d + 1))
+                xs = [positions[cid][0] for cid in child_ids]
+                x = sum(xs) / len(xs) if xs else x_counter[0]
+                nid = ('N', id(node))
+                positions[nid] = (x, d)
+                nodes_map[nid] = {'label': node.label(), 'children_ids': child_ids}
+                return nid
+
+            walk(t, depth)
+            return positions, nodes_map
+
+        def build_ast_data(n, x_counter=None, depth=0):
+            """Returns (positions, nodes_map, root_id) for AST dict."""
+            if x_counter is None:
+                x_counter = [0]
+            positions = {}
+            nodes_map = {}
+
+            def walk(node, d):
+                if isinstance(node, str):
+                    nid = ('L', x_counter[0])
+                    x_counter[0] += 1
+                    positions[nid] = (x_counter[0] - 1, d)
+                    nodes_map[nid] = {'label': node, 'children_ids': []}
+                    return nid
+                child_ids = []
+                for child in node.get('children', []):
+                    child_ids.append(walk(child, d + 1))
+                xs = [positions[cid][0] for cid in child_ids]
+                x = sum(xs) / len(xs) if xs else x_counter[0]
+                nid = ('N', id(node))
+                positions[nid] = (x, d)
+                nodes_map[nid] = {'label': node.get('node', ''), 'children_ids': child_ids}
+                return nid
+
+            walk(n, depth)
+            return positions, nodes_map
+
+        def draw_on_canvas(canvas, positions, nodes_map, x_scale=80, y_scale=80):
+            for pid, node_data in nodes_map.items():
+                if pid not in positions:
+                    continue
+                px, py = positions[pid]
+                for cid in node_data.get('children_ids', []):
+                    if cid in positions:
+                        cx, cy = positions[cid]
+                        canvas.create_line(
+                            px * x_scale + 50, py * y_scale + 30,
+                            cx * x_scale + 50, cy * y_scale + 30
+                        )
+            for pid, (x, y) in positions.items():
+                label = nodes_map.get(pid, {}).get('label', '')
+                cx = x * x_scale + 50
+                cy = y * y_scale + 30
+                r = 20
+                canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill="#e0f7fa", outline="#00796b")
+                canvas.create_text(cx, cy, text=str(label), font=("Arial", 10))
+
+        nltk_positions, nltk_map = build_nltk_data(self.last_tree)
+        ast_positions, ast_map = build_ast_data(self.last_ast)
+
+        draw_on_canvas(left, nltk_positions, nltk_map)
+        draw_on_canvas(right, ast_positions, ast_map)
 
 
 # ---------------------------
