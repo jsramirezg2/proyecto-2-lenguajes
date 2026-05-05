@@ -115,11 +115,12 @@ class GUIApp:
         self.grammar_input.pack()
 
         # Default grammar (so it works instantly)
-        self.grammar_input.insert(tk.END, """S -> E
+        all_vars_str = "'a' | 'b' | 'c' | 'd' | 'e' | 'f' | 'g' | 'h' | 'i' | 'j' | 'k' | 'l' | 'm' | 'n' | 'o' | 'p' | 'q' | 'r' | 's' | 't' | 'u' | 'v' | 'w' | 'x' | 'y' | 'z' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '0'"
+
+        self.grammar_input.insert(tk.END, f"""
 E -> E '+' T | E '-' T | T
 T -> T '*' F | T '/' F | F
-F -> '(' E ')' | VAR
-VAR -> 'a' | 'b' | 'c'
+F -> '(' E ')' | {all_vars_str}
 """)
 
         # Sentence input
