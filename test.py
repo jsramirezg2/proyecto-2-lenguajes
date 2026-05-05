@@ -68,17 +68,36 @@ class DerivationEngine:
 # AST
 
 class TreeBuilder:
+    OPERATORS = {'+', '-', '*', '/'}
+    PARENS = {'(', ')'}
+
     def to_ast(self, tree):
         if isinstance(tree, str):
             return tree
 
-        # Remove useless single-child nodes
+        # Collapse single-child nodes (E->T->F->VAR chains)
         if len(tree) == 1:
             return self.to_ast(tree[0])
 
+        # Find operator terminals and non-trivial operands (strip parens)
+        ops = [c for c in tree if isinstance(c, str) and c in self.OPERATORS]
+        operands = [c for c in tree if not (isinstance(c, str) and c in self.OPERATORS | self.PARENS)]
+
+        if len(ops) == 1:
+            return {
+                "node": ops[0],
+                "children": [self.to_ast(op) for op in operands]
+            }
+
+        # Parenthesised group: strip parens and recurse on the inner content
+        inner = [c for c in tree if not (isinstance(c, str) and c in self.PARENS)]
+        if len(inner) == 1:
+            return self.to_ast(inner[0])
+
+        # Fallback (should not be reached with a standard arithmetic grammar)
         return {
             "node": tree.label(),
-            "children": [self.to_ast(child) for child in tree]
+            "children": [self.to_ast(c) for c in inner]
         }
 
 
